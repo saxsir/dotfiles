@@ -19,8 +19,8 @@ $ make
 - リポジトリルート — chezmoi の source root (`dot_*` / `*.tmpl` 等が並ぶ)
 - `Makefile` — `chezmoi apply` のエントリポイントと mise / apm 適用の呼び出し (Homebrew と Brewfile は macbook-provisioning が担当)
 - `.pre-commit-config.yaml` / `.secretlintrc.json` / `package.json` — secretlint によるコミット時シークレット検出
-- `.chezmoiignore` — リポメタ (`Makefile` / `README.md` / `lima` / `misc` 等) を chezmoi 適用対象から除外
-- `lima/`, `misc/` — chezmoi 管理外 (リポメタ)
+- `.chezmoiignore` — リポメタ (`Makefile` / `README.md` / `misc` 等) を chezmoi 適用対象から除外
+- `misc/` — chezmoi 管理外 (リポメタ)
 
 ## 主なコマンド
 

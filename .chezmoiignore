@@ -22,8 +22,7 @@ package.json
 package-lock.json
 node_modules
 
-# === 周辺ディレクトリ (検証 VM 設定、その他資材) ===
-lima
+# === 周辺ディレクトリ (その他資材) ===
 misc
 tests
 tmp
