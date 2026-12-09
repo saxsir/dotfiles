@@ -40,9 +40,14 @@ const repoName = (root) => root.split("/").filter((p) => p).pop() ?? "";
 // worktree 名を出して見分ける。repo はグループ見出しでわかるが、グループに
 // 入っていない行 (単独で ungroup された、ghq 外など) は repo/worktree と書く。
 // worktree 外 (repo root 等) は従来どおり repo 名。
+// w.directory は shell の cwd で、Claude が中で worktree に移っても repo root の
+// ままなので、agent の directory を先に見る。
 function place(w) {
   const repo = repoName(repoRoot(w));
-  const wt = (w.directory ?? "").split("/.claude/worktrees/")[1]?.split("/")[0];
+  const dirs = [...(w.agents ?? []).map((a) => a.directory), w.directory];
+  const wt = dirs
+    .map((d) => (d ?? "").split("/.claude/worktrees/")[1]?.split("/")[0])
+    .find((x) => x);
   if (!wt) return repo;
   const grouped = (data.groups() ?? []).some((g) => g.id === w.group);
   return grouped ? wt : repo + "/" + wt;
