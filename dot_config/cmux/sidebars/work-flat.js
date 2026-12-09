@@ -3,8 +3,8 @@
 // 見出しは cmux の workspace group の name と所属件数。index 順で group が変わる
 // 位置に出す。group に属さない workspace が group の後に続くときだけ薄い
 // "ungrouped" 見出しを出し、先頭の連続には出さない。
-// 見出しの下に worktree 名の行、その下に Issue / PR の行を出す。repo 名はグループと
-// 違うときだけ、経過時間は出さない。
+// 行は 見出し → 進捗ラベル → worktree 名 → Issue / PR の順で、中身の無い行は出さない。
+// repo 名はグループと違うときだけ出し、経過時間は出さない。
 // 入力待ち (needs_input / needs-attention) の行はオレンジのドットと強調背景、
 // 動いている agent がいない行は薄く出す。最上部の "Work" の横に入力待ちの件数を出す。
 // work-board を元にしている。
@@ -26,29 +26,28 @@ const repoRoot = (w) =>
 
 const repoName = (root) => root.split("/").filter((p) => p).pop() ?? "";
 
+// Claude が作業しているディレクトリ。w.directory は shell の cwd で、Claude が中で
+// worktree に移っても repo root のままなので、worktree にいる agent を先に見る。
+const WT = "/.claude/worktrees/";
+const workDir = (w) =>
+  (w.agents ?? []).map((a) => a.directory).find((d) => d?.includes(WT)) ??
+  w.directory ??
+  "";
+
 // repo 名はグループ見出しでわかるので、行には出さない。グループに入っていない
 // 行と、所属グループの repo と違う repo にいる行 (anchor は別 repo へ cd しても
 // グループを動かさない) だけ出す。グループ名は "<owner頭文字>/<repo>"。
 function repoIfNeeded(w) {
-  const repo = repoName(repoRoot(w));
+  const repo = repoName(workDir(w).split(WT)[0]);
   const g = (data.groups() ?? []).find((x) => x.id === w.group);
   return g && g.name.split("/").pop() === repo ? "" : repo;
 }
 
 // 同じタスクを回す workspace は同じ worktree に入るので、worktree 名を専用の行に
 // 出して見分ける。PR 番号と同じ行だと幅が足りず末尾が切れるため。
-// w.directory は shell の cwd で、Claude が中で worktree に移っても repo root の
-// ままなので、agent の directory を先に見る。
-function worktreeName(w) {
-  const dirs = [...(w.agents ?? []).map((a) => a.directory), w.directory];
-  return (
-    dirs
-      .map((d) => (d ?? "").split("/.claude/worktrees/")[1]?.split("/")[0])
-      .find((x) => x)
-      // ブランチの feat/ 等にあたる "feat+" は落として名前に幅を回す
-      ?.replace(/^[^+]*\+/, "") ?? ""
-  );
-}
+// ブランチの feat/ 等にあたる "feat+" は落として名前に幅を回す。
+const worktreeName = (w) =>
+  workDir(w).split(WT)[1]?.split("/")[0]?.replace(/^[^+]*\+/, "") ?? "";
 
 function worktreeLabel(w) {
   const wt = worktreeName(w);
@@ -58,15 +57,24 @@ function worktreeLabel(w) {
 }
 
 // dude は Issue のある作業のブランチを <issue番号>-<slug> で切るので、
-// worktree 名の先頭の番号を Issue 番号とみなす。
-const issueNumber = (w) => worktreeName(w).match(/^(\d+)-/)?.[1] ?? "";
+// worktree 名の先頭の番号を Issue 番号とみなす。日付で始まる名前を拾わないよう
+// 桁数は 5 までにする。
+const issueNumber = (w) => worktreeName(w).match(/^(\d{1,5})-/)?.[1] ?? "";
 
-// worktree 名・Issue・PR の下の行。worktree の行を出すときは repo 名を重ねない。
+// w.pr は cmux が shell のブランチから引くので、Claude が shell と別の worktree に
+// いるときは別タスクの PR になりうる。そのときは出さない。
+const prOf = (w) => (workDir(w) === w.directory ? w.pr : null);
+
+// worktree 名の行の下に出す、Issue / PR (と必要なら repo 名) の行。
+// worktree 名の行を出すときは repo 名を重ねない。
 function metaLine(w) {
   const parts = [];
-  if (!worktreeName(w) && repoIfNeeded(w)) parts.push(repoIfNeeded(w));
-  if (issueNumber(w)) parts.push("#" + issueNumber(w));
-  if (w.pr) parts.push("PR #" + w.pr.number);
+  const repo = repoIfNeeded(w);
+  const issue = issueNumber(w);
+  const pr = prOf(w);
+  if (!worktreeName(w) && repo) parts.push(repo);
+  if (issue) parts.push("#" + issue);
+  if (pr) parts.push("PR #" + pr.number);
   return parts.join(" · ");
 }
 
@@ -142,8 +150,8 @@ function row(w) {
         () => HStack({ spacing: 0 }, [
           Text(() => metaLine(w()))
             .font(10).color("tertiary").lineLimit(1).truncation("tail"),
-          Text(() => (w().pr?.status ? " " + w().pr.status : ""))
-            .font(10).color(() => PR_COLOR[w().pr?.status] ?? "tertiary")
+          Text(() => (prOf(w())?.status ? " " + prOf(w()).status : ""))
+            .font(10).color(() => PR_COLOR[prOf(w())?.status] ?? "tertiary")
             .lineLimit(1).fixedSize(),
         ])
       ),
