@@ -3,7 +3,7 @@
 // 見出しは cmux の workspace group の name と所属件数。index 順で group が変わる
 // 位置に出す。group に属さない workspace が group の後に続くときだけ薄い
 // "ungrouped" 見出しを出し、先頭の連続には出さない。
-// 行は 見出し → 進捗ラベル → worktree 名 → Issue / PR の順で、中身の無い行は出さない。
+// 行は タイトル → 進捗ラベル → worktree 名 → Issue / PR の順で、中身の無い行は出さない。
 // repo 名はグループと違うときだけ出し、経過時間は出さない。
 // 入力待ち (needs_input / needs-attention) の行はオレンジのドットと強調背景、
 // 動いている agent がいない行は薄く出す。最上部の "Work" の横に入力待ちの件数を出す。
@@ -21,9 +21,6 @@ const PR_COLOR = { open: "#34C759", merged: "#BF5AF2", closed: "#FF453A" };
 
 const isPath = (t) => /^(…\/|\/|~\/)/.test(t ?? "");
 
-const repoRoot = (w) =>
-  w.directory ? w.directory.split("/.claude/worktrees/")[0] : "";
-
 const repoName = (root) => root.split("/").filter((p) => p).pop() ?? "";
 
 // Claude が作業しているディレクトリ。w.directory は shell の cwd で、Claude が中で
@@ -33,12 +30,13 @@ const workDir = (w) =>
   (w.agents ?? []).map((a) => a.directory).find((d) => d?.includes(WT)) ??
   w.directory ??
   "";
+const workRepo = (w) => repoName(workDir(w).split(WT)[0]);
 
 // repo 名はグループ見出しでわかるので、行には出さない。グループに入っていない
 // 行と、所属グループの repo と違う repo にいる行 (anchor は別 repo へ cd しても
 // グループを動かさない) だけ出す。グループ名は "<owner頭文字>/<repo>"。
 function repoIfNeeded(w) {
-  const repo = repoName(workDir(w).split(WT)[0]);
+  const repo = workRepo(w);
   const g = (data.groups() ?? []).find((x) => x.id === w.group);
   return g && g.name.split("/").pop() === repo ? "" : repo;
 }
@@ -47,7 +45,7 @@ function repoIfNeeded(w) {
 // 出して見分ける。PR 番号と同じ行だと幅が足りず末尾が切れるため。
 // ブランチの feat/ 等にあたる "feat+" は落として名前に幅を回す。
 const worktreeName = (w) =>
-  workDir(w).split(WT)[1]?.split("/")[0]?.replace(/^[^+]*\+/, "") ?? "";
+  workDir(w).split(WT)[1]?.split("/")[0]?.replace(/^[a-z]+\+/, "") ?? "";
 
 function worktreeLabel(w) {
   const wt = worktreeName(w);
@@ -58,12 +56,17 @@ function worktreeLabel(w) {
 
 // dude は Issue のある作業のブランチを <issue番号>-<slug> で切るので、
 // worktree 名の先頭の番号を Issue 番号とみなす。日付で始まる名前を拾わないよう
-// 桁数は 5 までにする。
-const issueNumber = (w) => worktreeName(w).match(/^(\d{1,5})-/)?.[1] ?? "";
+// 桁数は 5 までにし、番号の直後が数字 (2026-12-09-… のような日付) なら除く。
+const issueNumber = (w) => worktreeName(w).match(/^(\d{1,5})-(?!\d)/)?.[1] ?? "";
 
 // w.pr は cmux が shell のブランチから引くので、Claude が shell と別の worktree に
 // いるときは別タスクの PR になりうる。そのときは出さない。
-const prOf = (w) => (workDir(w) === w.directory ? w.pr : null);
+// 同じ worktree 内のサブディレクトリ違いでは消さないよう、worktree の単位で比べる。
+const wtKey = (d) => {
+  const [root, rest] = (d ?? "").split(WT);
+  return rest === undefined ? root.replace(/\/+$/, "") : root + WT + rest.split("/")[0];
+};
+const prOf = (w) => (wtKey(workDir(w)) === wtKey(w.directory) ? w.pr : null);
 
 // worktree 名の行の下に出す、Issue / PR (と必要なら repo 名) の行。
 // worktree 名の行を出すときは repo 名を重ねない。
@@ -86,7 +89,7 @@ function headline(w) {
   if (w.agents?.[0]?.title) return w.agents[0].title;
   if (!isPath(w.title)) return w.title;
   const tab = (w.tabs ?? []).find((t) => t.title && !isPath(t.title));
-  return tab?.title || repoName(repoRoot(w)) || w.title;
+  return tab?.title || workRepo(w) || w.title;
 }
 
 
