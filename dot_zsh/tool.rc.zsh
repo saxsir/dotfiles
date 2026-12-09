@@ -207,6 +207,8 @@ function y() {
 # 現在の workspace を「<owner頭文字>/<repo>」名の sidebar グループへ移動する。
 # グループが無ければ repo root を anchor cwd として自動作成する。
 # worktree (repo/.wt/<branch>) も前方一致で本体 repo のグループに入る。
+# 自分だけのグループの anchor のまま別 repo へ cd したときは、グループ名を付け替える
+# (行き先のグループが既にあれば自分のグループを畳んで合流する)。
 function _cmux_auto_group() {
   [[ -n "${CMUX_WORKSPACE_ID}" ]] || return 0
   # socket が無い (cmux 停止中など) 間はキャッシュせず戻り、次の cd で再試行する
@@ -250,26 +252,39 @@ function _cmux_auto_group() {
     : >> "${lockfile}"
     zsystem flock -t 5 "${lockfile}" 2> /dev/null || return 0
 
-    local groups_json decision
+    local groups_json
     groups_json="$(command cmux workspace group list --json --id-format both 2> /dev/null)" || return 0
-    decision="$(jq -r --arg ws "${CMUX_WORKSPACE_ID}" --arg name "${group_name}" '
-      if any(.groups[]?; .anchor_workspace_id == $ws) then "anchor"
-      else (first(.groups[]? | select(.name == $name)) // null) as $g
-        | if $g == null then "missing"
-          elif ($g.member_workspace_ids | index($ws)) != null then "member"
-          else $g.id
+    # 出力は "<action> <自グループ id> <移動先グループ id>" (使わない欄は -)
+    local action own_id target_id
+    read -r action own_id target_id < <(jq -r --arg ws "${CMUX_WORKSPACE_ID}" --arg name "${group_name}" '
+      (first(.groups[]? | select(.anchor_workspace_id == $ws)) // null) as $own
+      | (first(.groups[]? | select(.name == $name)) // null) as $g
+      | if $own != null then
+          # 他のメンバーを抱えた anchor は動かさない (移動するとそのグループの見出しが入れ替わる)
+          if $own.name == $name or $own.member_count > 1 then "keep - -"
+          # 自分だけのグループは、行き先が無ければ名前を付け替え、あれば畳んで合流する
+          elif $g == null then "rename \($own.id) -"
+          else "move \($own.id) \($g.id)"
           end
-      end' <<< "${groups_json}" 2> /dev/null)" || return 0
+        elif $g == null then "create - -"
+        elif ($g.member_workspace_ids | index($ws)) != null then "keep - -"
+        else "add - \($g.id)"
+        end' <<< "${groups_json}" 2> /dev/null) || return 0
 
-    case "${decision}" in
-      # anchor: 自分がどこかのグループヘッダーのときは触らない (移動はグループ解散を招く)
-      anchor|member|"") ;;
-      missing)
+    case "${action}" in
+      rename)
+        command cmux workspace group rename "${own_id}" --name "${group_name}" > /dev/null 2>&1
+        ;;
+      move)
+        command cmux workspace group ungroup "${own_id}" > /dev/null 2>&1 &&
+          command cmux workspace group add --group "${target_id}" --workspace "${CMUX_WORKSPACE_ID}" > /dev/null 2>&1
+        ;;
+      create)
         command cmux workspace group create --name "${group_name}" --cwd "${repo_root}" \
           --from "${CMUX_WORKSPACE_ID}" > /dev/null 2>&1
         ;;
-      *)
-        command cmux workspace group add --group "${decision}" --workspace "${CMUX_WORKSPACE_ID}" > /dev/null 2>&1
+      add)
+        command cmux workspace group add --group "${target_id}" --workspace "${CMUX_WORKSPACE_ID}" > /dev/null 2>&1
         ;;
     esac
   ) &!
