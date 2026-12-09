@@ -3,7 +3,7 @@
 // 見出しは cmux の workspace group の name と所属件数。index 順で group が変わる
 // 位置に出す。group に属さない workspace が group の後に続くときだけ薄い
 // "ungrouped" 見出しを出し、先頭の連続には出さない。
-// 行の 3 行目は worktree 名 (グループ外の行は repo/worktree、worktree 外なら repo 名)。
+// Claude が worktree で作業している行は、見出しの下に worktree 名の行を足す。
 // 入力待ち (needs_input / needs-attention) の行はオレンジのドットと強調背景、
 // 動いている agent がいない行は薄く出す。最上部の "Work" の横に入力待ちの件数を出す。
 // work-board を元にしている。
@@ -36,24 +36,27 @@ const repoRoot = (w) =>
 
 const repoName = (root) => root.split("/").filter((p) => p).pop() ?? "";
 
-// 同じタスクを回す workspace は同じ worktree に入るので、行には repo 名でなく
-// worktree 名を出して見分ける。repo はグループ見出しでわかるが、グループに
-// 入っていない行 (単独で ungroup された、ghq 外など) は repo/worktree と書く。
-// worktree 外 (repo root 等) は従来どおり repo 名。
+// 同じタスクを回す workspace は同じ worktree に入るので、worktree 名を専用の行に
+// 出して見分ける。幅が狭く、PR 番号や経過時間と同じ行だと末尾が切れるため。
+// repo はグループ見出しでわかるが、グループに入っていない行 (単独で ungroup
+// された、ghq 外など) は repo/worktree と書く。worktree 外なら "" を返し、
+// 行は出さずに従来どおり下の行へ repo 名を出す。
 // w.directory は shell の cwd で、Claude が中で worktree に移っても repo root の
 // ままなので、agent の directory を先に見る。
-function place(w) {
-  const repo = repoName(repoRoot(w));
+function worktreeLabel(w) {
   const dirs = [...(w.agents ?? []).map((a) => a.directory), w.directory];
   const wt = dirs
     .map((d) => (d ?? "").split("/.claude/worktrees/")[1]?.split("/")[0])
     .find((x) => x)
-    // 幅が狭く末尾が切れるので、ブランチの feat/ 等にあたる "feat+" は落とす
+    // ブランチの feat/ 等にあたる "feat+" は落として名前に幅を回す
     ?.replace(/^[^+]*\+/, "");
-  if (!wt) return repo;
+  if (!wt) return "";
   const grouped = (data.groups() ?? []).some((g) => g.id === w.group);
-  return grouped ? wt : repo + "/" + wt;
+  return grouped ? wt : repoName(repoRoot(w)) + "/" + wt;
 }
+
+// worktree の行を出すときは repo 名を重ねて出さない。
+const metaPlace = (w) => (worktreeLabel(w) ? "" : repoName(repoRoot(w)));
 
 // Claude セッションを閉じると title がパス表記に戻るので、ブラウザ等のタブ名、
 // それも無ければリポジトリ名で代える。
@@ -114,19 +117,26 @@ function row(w) {
         .lineLimit(2).truncation("tail"),
       Text(() => w().progress?.label ?? "")
         .font(10).color("tertiary").lineLimit(1).truncation("tail"),
+      ForEach(
+        { items: () => (worktreeLabel(w()) ? [w().id] : []), key: (x) => x },
+        () => Text(() => worktreeLabel(w()))
+          .font(10).color("secondary").lineLimit(1).truncation("middle")
+      ),
       HStack({ spacing: 0 }, [
-        Text(() => place(w()))
+        Text(() => metaPlace(w()))
           .font(10).color("tertiary").lineLimit(1).truncation("tail"),
-        Text(() => (pr() ? (place(w()) ? " · " : "") + "#" + pr().number : ""))
+        Text(() => (pr() ? (metaPlace(w()) ? " · " : "") + "#" + pr().number : ""))
           .font(10).color("tertiary").lineLimit(1).fixedSize(),
         Text(() => (pr()?.status ? " " + pr().status : ""))
           .font(10).color(() => PR_COLOR[pr()?.status] ?? "tertiary")
           .lineLimit(1).fixedSize(),
-        Text(() => (w().latestAt ? (place(w()) || pr() ? " · " : "") + fmt(epoch() - w().latestAt) : ""))
+        Text(() => (w().latestAt ? (metaPlace(w()) || pr() ? " · " : "") + fmt(epoch() - w().latestAt) : ""))
           .font(10).monospaced().color("tertiary").lineLimit(1).fixedSize(),
       ]),
-    ]),
-    Spacer({ minLength: 0 }),
+    ])
+      // Spacer を挟むと幅を分け合って文字の列が半分ほどに縮むので、
+      // Spacer は置かずにこの列で残りの幅を取り、未読バッジを右端へ寄せる
+      .frame({ maxWidth: "infinity", alignment: "leading" }),
     Text(() => (w().unread > 0 ? String(w().unread) : ""))
       .font(10).weight("semibold").color("#FFFFFF")
       .paddingHorizontal(() => (w().unread > 0 ? 5 : 0))
