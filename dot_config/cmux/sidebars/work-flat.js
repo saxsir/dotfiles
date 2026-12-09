@@ -3,6 +3,7 @@
 // 見出しは cmux の workspace group の name と所属件数。index 順で group が変わる
 // 位置に出す。group に属さない workspace が group の後に続くときだけ薄い
 // "ungrouped" 見出しを出し、先頭の連続には出さない。
+// 行の 3 行目は worktree 名 (グループ外の行は repo/worktree、worktree 外なら repo 名)。
 // 入力待ち (needs_input / needs-attention) の行はオレンジのドットと強調背景、
 // 動いている agent がいない行は薄く出す。最上部の "Work" の横に入力待ちの件数を出す。
 // work-board を元にしている。
@@ -34,6 +35,18 @@ const repoRoot = (w) =>
   w.directory ? w.directory.split("/.claude/worktrees/")[0] : "";
 
 const repoName = (root) => root.split("/").filter((p) => p).pop() ?? "";
+
+// 同じタスクを回す workspace は同じ worktree に入るので、行には repo 名でなく
+// worktree 名を出して見分ける。repo はグループ見出しでわかるが、グループに
+// 入っていない行 (単独で ungroup された、ghq 外など) は repo/worktree と書く。
+// worktree 外 (repo root 等) は従来どおり repo 名。
+function place(w) {
+  const repo = repoName(repoRoot(w));
+  const wt = (w.directory ?? "").split("/.claude/worktrees/")[1]?.split("/")[0];
+  if (!wt) return repo;
+  const grouped = (data.groups() ?? []).some((g) => g.id === w.group);
+  return grouped ? wt : repo + "/" + wt;
+}
 
 // Claude セッションを閉じると title がパス表記に戻るので、ブラウザ等のタブ名、
 // それも無ければリポジトリ名で代える。
@@ -86,7 +99,6 @@ const needsCount = computed(() => (data.workspaces() ?? []).filter(needsYou).len
 
 function row(w) {
   const pr = () => w().pr;
-  const repo = (x) => repoName(repoRoot(x));
   return HStack({ spacing: 8 }, [
     Circle({ size: 7 }).fill(() => (needsYou(w()) ? ORANGE : DOT_HIDDEN)),
     VStack({ spacing: 1 }, [
@@ -96,14 +108,14 @@ function row(w) {
       Text(() => w().progress?.label ?? "")
         .font(10).color("tertiary").lineLimit(1).truncation("tail"),
       HStack({ spacing: 0 }, [
-        Text(() => repo(w()))
+        Text(() => place(w()))
           .font(10).color("tertiary").lineLimit(1).truncation("tail"),
-        Text(() => (pr() ? (repo(w()) ? " · " : "") + "#" + pr().number : ""))
+        Text(() => (pr() ? (place(w()) ? " · " : "") + "#" + pr().number : ""))
           .font(10).color("tertiary").lineLimit(1).fixedSize(),
         Text(() => (pr()?.status ? " " + pr().status : ""))
           .font(10).color(() => PR_COLOR[pr()?.status] ?? "tertiary")
           .lineLimit(1).fixedSize(),
-        Text(() => (w().latestAt ? (repo(w()) || pr() ? " · " : "") + fmt(epoch() - w().latestAt) : ""))
+        Text(() => (w().latestAt ? (place(w()) || pr() ? " · " : "") + fmt(epoch() - w().latestAt) : ""))
           .font(10).monospaced().color("tertiary").lineLimit(1).fixedSize(),
       ]),
     ]),
