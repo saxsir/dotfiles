@@ -47,7 +47,9 @@ function place(w) {
   const dirs = [...(w.agents ?? []).map((a) => a.directory), w.directory];
   const wt = dirs
     .map((d) => (d ?? "").split("/.claude/worktrees/")[1]?.split("/")[0])
-    .find((x) => x);
+    .find((x) => x)
+    // 幅が狭く末尾が切れるので、ブランチの feat/ 等にあたる "feat+" は落とす
+    ?.replace(/^[^+]*\+/, "");
   if (!wt) return repo;
   const grouped = (data.groups() ?? []).some((g) => g.id === w.group);
   return grouped ? wt : repo + "/" + wt;
