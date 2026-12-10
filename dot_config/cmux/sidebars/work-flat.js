@@ -3,6 +3,8 @@
 // 見出しは cmux の workspace group の name と所属件数。index 順で group が変わる
 // 位置に出す。group に属さない workspace が group の後に続くときだけ薄い
 // "ungrouped" 見出しを出し、先頭の連続には出さない。
+// 行は タイトル → 進捗ラベル → worktree 名 → Issue / PR の順で、中身の無い行は出さない。
+// repo 名はグループと違うときだけ出し、経過時間は出さない。
 // 入力待ち (needs_input / needs-attention) の行はオレンジのドットと強調背景、
 // 動いている agent がいない行は薄く出す。最上部の "Work" の横に入力待ちの件数を出す。
 // work-board を元にしている。
@@ -17,23 +19,67 @@ const DOT_HIDDEN = "#00000000";
 
 const PR_COLOR = { open: "#34C759", merged: "#BF5AF2", closed: "#FF453A" };
 
-const epoch = () => data.clock()?.epoch ?? 0;
-
-function fmt(secs) {
-  const s = Math.max(0, Math.floor(secs));
-  if (s < 60) return s + "s";
-  const m = Math.floor(s / 60);
-  if (m < 60) return m + "m";
-  const h = Math.floor(m / 60);
-  return h >= 48 ? Math.floor(h / 24) + "d" : h + "h";
-}
-
 const isPath = (t) => /^(…\/|\/|~\/)/.test(t ?? "");
 
-const repoRoot = (w) =>
-  w.directory ? w.directory.split("/.claude/worktrees/")[0] : "";
-
 const repoName = (root) => root.split("/").filter((p) => p).pop() ?? "";
+
+// Claude が作業しているディレクトリ。w.directory は shell の cwd で、Claude が中で
+// worktree に移っても repo root のままなので、worktree にいる agent を先に見る。
+const WT = "/.claude/worktrees/";
+const workDir = (w) =>
+  (w.agents ?? []).map((a) => a.directory).find((d) => d?.includes(WT)) ??
+  w.directory ??
+  "";
+const workRepo = (w) => repoName(workDir(w).split(WT)[0]);
+
+// repo 名はグループ見出しでわかるので、行には出さない。グループに入っていない
+// 行と、所属グループの repo と違う repo にいる行 (anchor は別 repo へ cd しても
+// グループを動かさない) だけ出す。グループ名は "<owner頭文字>/<repo>"。
+function repoIfNeeded(w) {
+  const repo = workRepo(w);
+  const g = (data.groups() ?? []).find((x) => x.id === w.group);
+  return g && g.name.split("/").pop() === repo ? "" : repo;
+}
+
+// 同じタスクを回す workspace は同じ worktree に入るので、worktree 名を専用の行に
+// 出して見分ける。PR 番号と同じ行だと幅が足りず末尾が切れるため。
+// ブランチの feat/ 等にあたる "feat+" は落として名前に幅を回す。
+const worktreeName = (w) =>
+  workDir(w).split(WT)[1]?.split("/")[0]?.replace(/^[a-z]+\+/, "") ?? "";
+
+function worktreeLabel(w) {
+  const wt = worktreeName(w);
+  if (!wt) return "";
+  const repo = repoIfNeeded(w);
+  return repo ? repo + "/" + wt : wt;
+}
+
+// dude は Issue のある作業のブランチを <issue番号>-<slug> で切るので、
+// worktree 名の先頭の番号を Issue 番号とみなす。日付で始まる名前を拾わないよう
+// 桁数は 5 までにし、番号の直後が数字 (2026-12-09-… のような日付) なら除く。
+const issueNumber = (w) => worktreeName(w).match(/^(\d{1,5})-(?!\d)/)?.[1] ?? "";
+
+// w.pr は cmux が shell のブランチから引くので、Claude が shell と別の worktree に
+// いるときは別タスクの PR になりうる。そのときは出さない。
+// 同じ worktree 内のサブディレクトリ違いでは消さないよう、worktree の単位で比べる。
+const wtKey = (d) => {
+  const [root, rest] = (d ?? "").split(WT);
+  return rest === undefined ? root.replace(/\/+$/, "") : root + WT + rest.split("/")[0];
+};
+const prOf = (w) => (wtKey(workDir(w)) === wtKey(w.directory) ? w.pr : null);
+
+// worktree 名の行の下に出す、Issue / PR (と必要なら repo 名) の行。
+// worktree 名の行を出すときは repo 名を重ねない。
+function metaLine(w) {
+  const parts = [];
+  const repo = repoIfNeeded(w);
+  const issue = issueNumber(w);
+  const pr = prOf(w);
+  if (!worktreeName(w) && repo) parts.push(repo);
+  if (issue) parts.push("#" + issue);
+  if (pr) parts.push("PR #" + pr.number);
+  return parts.join(" · ");
+}
 
 // Claude セッションを閉じると title がパス表記に戻るので、ブラウザ等のタブ名、
 // それも無ければリポジトリ名で代える。
@@ -43,7 +89,7 @@ function headline(w) {
   if (w.agents?.[0]?.title) return w.agents[0].title;
   if (!isPath(w.title)) return w.title;
   const tab = (w.tabs ?? []).find((t) => t.title && !isPath(t.title));
-  return tab?.title || repoName(repoRoot(w)) || w.title;
+  return tab?.title || workRepo(w) || w.title;
 }
 
 
@@ -85,29 +131,37 @@ const needsCount = computed(() => (data.workspaces() ?? []).filter(needsYou).len
 
 
 function row(w) {
-  const pr = () => w().pr;
-  const repo = (x) => repoName(repoRoot(x));
   return HStack({ spacing: 8 }, [
     Circle({ size: 7 }).fill(() => (needsYou(w()) ? ORANGE : DOT_HIDDEN)),
     VStack({ spacing: 1 }, [
       Text(() => headline(w()))
         .font(12).weight(() => (needsYou(w()) ? "semibold" : "regular"))
         .lineLimit(2).truncation("tail"),
-      Text(() => w().progress?.label ?? "")
-        .font(10).color("tertiary").lineLimit(1).truncation("tail"),
-      HStack({ spacing: 0 }, [
-        Text(() => repo(w()))
-          .font(10).color("tertiary").lineLimit(1).truncation("tail"),
-        Text(() => (pr() ? (repo(w()) ? " · " : "") + "#" + pr().number : ""))
-          .font(10).color("tertiary").lineLimit(1).fixedSize(),
-        Text(() => (pr()?.status ? " " + pr().status : ""))
-          .font(10).color(() => PR_COLOR[pr()?.status] ?? "tertiary")
-          .lineLimit(1).fixedSize(),
-        Text(() => (w().latestAt ? (repo(w()) || pr() ? " · " : "") + fmt(epoch() - w().latestAt) : ""))
-          .font(10).monospaced().color("tertiary").lineLimit(1).fixedSize(),
-      ]),
-    ]),
-    Spacer({ minLength: 0 }),
+      // 空の Text も 1 行分の高さを取るので、ラベルがあるときだけ置く
+      ForEach(
+        { items: () => (w().progress?.label ? [w().id] : []), key: (x) => x },
+        () => Text(() => w().progress?.label ?? "")
+          .font(10).color("tertiary").lineLimit(1).truncation("tail")
+      ),
+      ForEach(
+        { items: () => (worktreeLabel(w()) ? [w().id] : []), key: (x) => x },
+        () => Text(() => worktreeLabel(w()))
+          .font(10).color("secondary").lineLimit(1).truncation("middle")
+      ),
+      ForEach(
+        { items: () => (metaLine(w()) ? [w().id] : []), key: (x) => x },
+        () => HStack({ spacing: 0 }, [
+          Text(() => metaLine(w()))
+            .font(10).color("tertiary").lineLimit(1).truncation("tail"),
+          Text(() => (prOf(w())?.status ? " " + prOf(w()).status : ""))
+            .font(10).color(() => PR_COLOR[prOf(w())?.status] ?? "tertiary")
+            .lineLimit(1).fixedSize(),
+        ])
+      ),
+    ])
+      // Spacer を挟むと幅を分け合って文字の列が半分ほどに縮むので、
+      // Spacer は置かずにこの列で残りの幅を取り、未読バッジを右端へ寄せる
+      .frame({ maxWidth: "infinity", alignment: "leading" }),
     Text(() => (w().unread > 0 ? String(w().unread) : ""))
       .font(10).weight("semibold").color("#FFFFFF")
       .paddingHorizontal(() => (w().unread > 0 ? 5 : 0))
