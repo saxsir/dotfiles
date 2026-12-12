@@ -31,8 +31,3 @@ export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
 # bun
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
-
-# Snowflake CLI (macOS app bundle 内)
-if [ -d "$HOME/Applications/SnowflakeCLI.app/Contents/MacOS" ]; then
-  export PATH="$HOME/Applications/SnowflakeCLI.app/Contents/MacOS:$PATH"
-fi
