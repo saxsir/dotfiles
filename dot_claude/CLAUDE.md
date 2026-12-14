@@ -20,7 +20,7 @@
 
 ## スキルの使い分け
 
-- 人が読む既存の日本語の文書（報告書・記事など）を推敲するときは `yomiyasu:yomiyasu`、素材から新しく文書を書くときは `natural-japanese:natural-japanese` を使う。両方に当てはまりそうなら、元の文をどれだけ残すかで決める（残すなら yomiyasu）。
+- 組織の指示で使う skill が決まっている文書はそれに従う。それ以外の、人が読む既存の日本語の文書（報告書・記事など）を推敲するときは `yomiyasu:yomiyasu`、素材から新しく文書を書くときは `natural-japanese:natural-japanese` を使う。両方に当てはまりそうなら、元の文をどれだけ残すかで決める（残すなら yomiyasu）。
 - 提案書や報告書の論旨を検査してほしいとユーザーが頼んだときだけ `natural-japanese:critical-thinking` を使う。
 - チャットの応答、コミットメッセージ、PR・Issue へのコメントのような短い文にはどちらも使わない。
 
