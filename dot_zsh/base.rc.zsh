@@ -39,5 +39,8 @@ alias gce='git commit --allow-empty'
 # else
 alias claude="$HOME/.local/bin/claude"
 # fi
+# dude と superpowers を外した Claude Code。履歴・memory・MCP は claude と共有する。
+# CLAUDE_CONFIG_DIR を分けないのは、履歴と memory が二手に分かれ、settings を二重に管理することになるため。
+alias claude-vanilla="$HOME/.local/bin/claude --settings \$HOME/.claude/settings.vanilla.json"
 # ~/.claude の設定を読まない素の Claude Code。状態は ~/.cache/claude-clean に溜まり、そこを消すと初期状態に戻る。
 alias claude-clean="CLAUDE_CONFIG_DIR=\$HOME/.cache/claude-clean $HOME/.local/bin/claude"

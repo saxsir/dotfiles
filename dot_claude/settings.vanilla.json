@@ -1,0 +1,6 @@
+{
+  "enabledPlugins": {
+    "dude@dude": false,
+    "superpowers@claude-plugins-official": false
+  }
+}
